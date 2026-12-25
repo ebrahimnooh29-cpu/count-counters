@@ -1,0 +1,133 @@
+name: Build & Release Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "main" ]
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Scaffold Android platform if missing
+        run: |
+          if [ ! -d "android" ]; then
+            echo "Generating Android scaffold safely..."
+            mkdir -p /tmp/cc_backup
+            cp -r lib pubspec.yaml test analysis_options.yaml /tmp/cc_backup/
+            flutter create . --platforms=android --org com.ebrahimnooh --project-name count_counters
+            rm -rf lib test
+            cp -r /tmp/cc_backup/lib ./lib
+            cp -r /tmp/cc_backup/test ./test
+            cp /tmp/cc_backup/pubspec.yaml ./pubspec.yaml
+            cp /tmp/cc_backup/analysis_options.yaml ./analysis_options.yaml
+            rm -rf /tmp/cc_backup
+          fi
+
+      - name: Check signing secrets & decode Keystore if provided
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "Release signing secrets detected."
+            mkdir -p android/app
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/release-keystore.jks
+            echo "has_signing=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No signing secrets found yet — building test APK with default debug signing."
+            echo "has_signing=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Configure Android app name, ID, and signing
+        env:
+          APP_LABEL: "حساب العدادات"
+          APP_ID: "com.ebrahimnooh.countcounters"
+          HAS_SIGNING: ${{ steps.signing.outputs.has_signing }}
+        run: python3 .github/scripts/configure_android.py .
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Run unit tests
+        run: flutter test
+
+      - name: Build Release APK
+        env:
+          KEYSTORE_FILE: ${{ github.workspace }}/android/app/release-keystore.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: flutter build apk --release
+
+      - name: Build Signed App Bundle (AAB) when signed
+        if: steps.signing.outputs.has_signing == 'true'
+        env:
+          KEYSTORE_FILE: ${{ github.workspace }}/android/app/release-keystore.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: flutter build appbundle --release
+
+      - name: Remove Keystore file
+        if: always()
+        run: rm -f android/app/release-keystore.jks
+
+      - name: Package outputs & generate SHA-256 checksums
+        id: pkg
+        run: |
+          TAG_NAME="${GITHUB_REF_NAME:-main}"
+          if [ "${{ steps.signing.outputs.has_signing }}" = "true" ]; then
+            SUFFIX="signed"
+          else
+            SUFFIX="unsigned-test"
+          fi
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/count-counters-${TAG_NAME}-${SUFFIX}.apk"
+          if [ -f "build/app/outputs/bundle/release/app-release.aab" ]; then
+            cp build/app/outputs/bundle/release/app-release.aab "dist/count-counters-${TAG_NAME}-signed.aab"
+          fi
+          cd dist
+          rm -f SHA256SUMS.txt *.sha256 && sha256sum count-counters-* > SHA256SUMS.txt
+          for f in count-counters-*; do
+            sha256sum "$f" > "$f.sha256"
+          done
+          ls -lh
+          cat SHA256SUMS.txt
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: count-counters-android
+          path: dist/*
+
+      - name: Publish GitHub Release on Tag
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: dist/*
