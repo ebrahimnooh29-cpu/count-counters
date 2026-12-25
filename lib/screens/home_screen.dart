@@ -1145,8 +1145,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: Padding(
                     padding: EdgeInsets.all(24),
                     child: Text(
-                      'لا توجد تقارير شهرية مطابقة بعد.
-احفظ أول فاتورة من تبويب "الحساب".',
+                      'لا توجد تقارير شهرية مطابقة بعد.\nاحفظ أول فاتورة من تبويب "الحساب".',
                       textAlign: TextAlign.center,
                     ),
                   ),
@@ -1177,8 +1176,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
                         subtitle: Text(
-                          'ضخ: ${fmtNum(r.centralPumped)} | مشتركين: ${fmtNum(r.totalSubscribers)}
-'
+                          'ضخ: ${fmtNum(r.centralPumped)} | مشتركين: ${fmtNum(r.totalSubscribers)}\n'
                           'فاقد كلي: ${fmtNum(r.totalCombinedLoss)} (${fmtPct(r.overallCombinedLossPercent)})',
                         ),
                         isThreeLine: true,
@@ -1435,8 +1433,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
                 subtitle: Text(
-                  'أُقفلت: ${y.closedAt} | ضخ: ${fmtNum(y.totalCentralPumped)}
-'
+                  'أُقفلت: ${y.closedAt} | ضخ: ${fmtNum(y.totalCentralPumped)}\n'
                   'مشتركين: ${fmtNum(y.totalSubscribers)} | فاقد كلي: ${fmtNum(y.totalCombinedLoss)} (${fmtPct(y.overallCombinedLossPercent)})',
                 ),
                 isThreeLine: true,
